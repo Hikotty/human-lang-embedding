@@ -72,11 +72,21 @@
   /* 範囲コメント（HTMLレビューでドラッグで囲んだ範囲）は、AIに渡した
      スクリーンショットを添えて表示する */
   function quoteHtml(c, sid) {
-    if (c.target !== 'region') return '「' + esc(c.quote) + '」';
+    // スライドレビューのコメントは、どのスライドか（S3）を先頭に添える
+    const where = c.slide != null ? 'S' + esc(c.slide) + '・' : '';
+    if (c.target === 'slide') {
+      return where + 'スライド全体' + (c.quote ? '「' + esc(c.quote) + '」' : '');
+    }
+    if (c.target !== 'region' && !(c.target === 'element' && c.image)) {
+      return where + '「' + esc(c.quote) + '」';
+    }
     const url = '/api/sessions/' + encodeURIComponent(sid) + '/files/' +
       encodeURIComponent(c.image || '');
-    return '<span class="inline-ico">' + HleIcons.html('screenshot_region') + '</span>' +
-      '範囲「' + esc(c.quote || '文字なし') + '」' +
+    const head = c.target === 'region'
+      ? '<span class="inline-ico">' + HleIcons.html('screenshot_region') + '</span>' +
+        where + '範囲「' + esc(c.quote || '文字なし') + '」'
+      : where + '「' + esc(c.quote) + '」';
+    return head +
       (c.image ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' +
         '<img class="region-thumb" src="' + esc(url) +
         '" alt="範囲のスクリーンショット"></a>' : '');
@@ -146,10 +156,11 @@
         api('/api/sessions/' + sid),
         api('/api/sessions/' + sid + '/feedback'),
       ]);
-      if (fb.mode === 'html') {
-        // HTMLレビューは本文編集がないため、コメントだけを表示する
+      if (fb.mode === 'html' || fb.mode === 'slides') {
+        // HTMLレビューとスライドレビューは本文編集がないため、コメントだけを表示する
         container.innerHTML =
-          '<div class="meta">HTMLレビュー（第' + (fb.revision_index + 1) +
+          '<div class="meta">' + (fb.mode === 'slides' ? 'スライドレビュー' : 'HTMLレビュー') +
+          '（第' + (fb.revision_index + 1) +
           '稿）' + (fb.source_path ? '　' + esc(fb.source_path) : '') +
           '</div>' +
           '<h4>コメント (' + fb.comments.length + ')</h4>' +

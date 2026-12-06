@@ -5,6 +5,8 @@ description = "AI文章を人間が校正するためのトラックチェンジ
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=1.2.0",
+    "playwright>=1.49",
+    "pypdfium2>=5.15.2",
 ]
 
 [project.scripts]
@@ -15,6 +17,7 @@ hle-admin = "hle_mcp.admin:main"
 dev = [
     "pytest>=8.0",
     "playwright>=1.49",
+    "python-pptx>=1.0.2",
 ]
 
 [build-system]

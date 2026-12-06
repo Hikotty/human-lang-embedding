@@ -36,12 +36,13 @@ def test_every_icon_used_by_the_pages_exists():
     """画面とスクリプトが使うアイコンの名前は、すべて icons.js にある。"""
     names = set(_paths())
     used = set()
-    for f in ("index.html", "html-review.html", "admin.html"):
+    for f in ("index.html", "html-review.html", "slides-review.html", "admin.html"):
         used |= set(re.findall(r'data-icon="([a-z_]+)"', (STATIC / f).read_text("utf-8")))
-    for f in ("app.js", "html-review.js", "admin.js"):
+    for f in ("app.js", "html-review.js", "slides-review.js", "admin.js"):
         src = (STATIC / f).read_text("utf-8")
         used |= set(re.findall(r"HleIcons\.(?:html|svg|set)\((?:[a-zA-Z]+, )?'([a-z_]+)'", src))
-        used |= set(re.findall(r"'(image|movie|volume_up|expand_less|expand_more)'", src))
+        used |= set(re.findall(
+            r"'(image|movie|volume_up|expand_less|expand_more|screenshot_region)'", src))
     assert used and used <= names, used - names
 def test_comment_marker_in_css_uses_the_same_path():
     css = (STATIC / "style.css").read_text(encoding="utf-8")

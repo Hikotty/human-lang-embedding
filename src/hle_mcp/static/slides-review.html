@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スライドレビュー - human-lang-embedding</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/html-review.css">
+<link rel="stylesheet" href="/static/slides-review.css">
+</head>
+<body>
+<div id="slides-view">
+  <header id="topbar">
+    <div id="title-block">
+      <h1 id="doc-title">読み込み中…</h1>
+      <div id="doc-meta"></div>
+    </div>
+    <div id="actions">
+      <button id="btn-complete" class="icon-btn primary" title="校正完了" aria-label="校正完了"><span data-icon="task_alt"></span></button>
+      <a class="nav-link icon-btn" href="/" title="セッション一覧へ" aria-label="一覧"><span data-icon="format_list_bulleted"></span></a>
+      <a class="nav-link icon-btn" href="/admin" title="管理画面: 全セッションの校正結果を見る" aria-label="管理画面"><span data-icon="dashboard"></span></a>
+    </div>
+  </header>
+  <main id="main">
+    <nav id="rail" aria-label="スライド一覧"></nav>
+    <div id="stage">
+      <div id="deck-notes"></div>
+      <div id="slides"></div>
+    </div>
+    <aside id="sidebar">
+      <h2>コメント</h2>
+      <div class="comment-filter" role="radiogroup" aria-label="コメントの絞り込み（著者別）">
+        <label title="すべてのコメント"><input type="radio" name="comment-filter" value="all" checked aria-label="すべて"><span data-icon="forum"></span></label>
+        <label title="人間のコメント"><input type="radio" name="comment-filter" value="human" aria-label="人間"><span data-icon="person"></span></label>
+        <label title="AIのコメント"><input type="radio" name="comment-filter" value="ai" aria-label="AI"><span data-icon="smart_toy"></span></label>
+      </div>
+      <div class="hint">要素をクリック、またはドラッグで囲む。</div>
+      <div id="comment-draft" hidden>
+        <div class="quote" id="draft-quote"></div>
+        <div id="draft-tag"></div>
+        <textarea id="draft-text" rows="3" placeholder="ここがこう、を入力"></textarea>
+        <div class="row">
+          <button id="draft-submit" class="icon-btn primary" title="コメントを追加（Ctrl/⌘+Enter）" aria-label="追加"><span data-icon="check"></span></button>
+          <button id="draft-cancel" class="icon-btn" title="キャンセル（Esc）" aria-label="キャンセル"><span data-icon="close"></span></button>
+        </div>
+      </div>
+      <div id="comment-list"></div>
+    </aside>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <div id="update-banner" role="status" hidden>
+    校正ツールが新しい版に更新されました。再読み込みすると新しい画面になります。
+    <button id="btn-update-reload" class="icon-btn" title="再読み込み" aria-label="再読み込み"><span data-icon="refresh"></span></button>
+  </div>
+</div>
+<script src="/static/icons.js"></script>
+<script src="/static/theme.js"></script>
+<script src="/static/slides-review.js"></script>
+</body>
+</html>

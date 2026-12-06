@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import feedback, storage, versioning
+from . import deck, feedback, storage, versioning
 
 APP_NAME = "hle-mcp"
 DEFAULT_PORT = 8917
@@ -556,7 +556,10 @@ class _Handler(BaseHTTPRequestHandler):
                 mode = storage.session_mode(storage.load_session(parts[1]))
             except KeyError:
                 mode = "md"
-            if mode == "html":
+            if mode == "slides":
+                # スライドレビュー。対象は描画済みの画像なので、フレームは要らない
+                self._send_file(_STATIC_DIR / "slides-review.html")
+            elif mode == "html":
                 self._send_file(
                     _STATIC_DIR / "html-review.html", csp=_CSP_HTML_REVIEW
                 )
@@ -604,6 +607,24 @@ class _Handler(BaseHTTPRequestHandler):
                 _CSP_FRAME_DOC,
                 frameable=True,
             )
+        elif len(parts) == 4 and parts[:2] == ["api", "sessions"] \
+                and parts[3] == "deck":
+            # スライドレビューのスナップショット（スライドの画像の名前と要素の位置）。
+            # ?rev= で過去の稿のものも引ける（既定は現在の稿）
+            s = storage.load_session(parts[2])
+            if storage.session_mode(s) != "slides":
+                raise KeyError("スライドレビューのセッションではありません")
+            rev = (parse_qs(parsed.query).get("rev") or [""])[0]
+            index = int(rev) if rev.isdigit() else storage.current_revision(s)["index"]
+            snapshot = deck.load_deck(parts[2], index)
+            snapshot["revision"] = index
+            self._send_json(snapshot)
+        elif len(parts) == 6 and parts[:2] == ["api", "sessions"] \
+                and parts[3] == "deck" and parts[4].isdigit():
+            # スライド1枚の画像（PNG）
+            storage.load_session(parts[2])  # 存在確認
+            self._send_media(
+                deck.slide_image_path(parts[2], int(parts[4]), unquote(parts[5])))
         elif len(parts) == 5 and parts[:2] == ["api", "sessions"] \
                 and parts[3] == "files":
             storage.load_session(parts[2])  # 存在確認
@@ -677,6 +698,22 @@ class _Handler(BaseHTTPRequestHandler):
         elif parts[3] == "comments" and len(parts) == 4:
             target = str(body.get("target", "") or "text")
             tag = str(body.get("tag", "") or storage.DEFAULT_COMMENT_TAG)
+            if storage.session_mode(storage.load_session(sid)) == "slides":
+                # スライドレビュー。要素と範囲の中身はスナップショットから引くので、
+                # ブラウザからは場所（スライド・要素のID・範囲）と切り抜きだけを受ける
+                shot = body.get("screenshot")
+                comment = storage.add_slide_comment(
+                    sid, target, body.get("slide"),
+                    text=str(body.get("text", "")),
+                    element_id=str(body.get("element_id", "") or ""),
+                    region=body.get("region"),
+                    screenshot=_decode_png_base64(shot) if shot else None,
+                    author=str(body.get("author", "human")),
+                    comment_id=body.get("id"),
+                    tag=tag,
+                )
+                self._send_json(comment)
+                return
             if target == "region":
                 # 範囲コメントは、ブラウザが切り抜いたスクリーンショット（PNG）と
                 # 一緒に1回で受け取り、画像とコメントを揃えて保存する
@@ -1075,6 +1112,8 @@ def self_test() -> None:
                  "/static/mathjax/tex-svg.js",
                  "/static/hljs.min.js", "/static/hljs-dockerfile.min.js",
                  "/static/hljs-hcl.js", "/static/code-highlight.js",
+                 "/static/html-review.js", "/static/html-review.css",
+                 "/static/slides-review.js", "/static/slides-review.css",
                  "/api/sessions?limit=1"]
         with _LOCAL.open(base + paths[-1], timeout=10) as res:
             sessions = json.loads(res.read().decode("utf-8"))["sessions"]

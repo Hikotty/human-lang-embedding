@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import deck as _deck
 from . import versioning
 from .media import (  # noqa: F401  storage 経由でも使えるように再公開する
     MAX_MEDIA_BYTES,
@@ -30,6 +31,10 @@ from .media import (  # noqa: F401  storage 経由でも使えるように再公
 )
 
 _LOCK = threading.RLock()
+
+# md: トラックチェンジ編集 / html: 表示+範囲選択コメント /
+# slides: スライド（pptx・HTML のスライド）の画像+要素・範囲へのコメント
+SESSION_MODES = ("md", "html", "slides")
 
 # セッションID・コメントIDに許可する文字。パス要素やHTML属性に埋め込むため
 # 英数字・ハイフン・アンダースコアのみに限定する。
@@ -72,19 +77,27 @@ def create_session(
     workspace: str = "",
     mode: str = "md",
     source_path: str = "",
+    deck_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """新しいレビューセッションを作成して保存する。
 
-    mode は "md"（トラックチェンジ編集）または "html"（表示+範囲選択コメント）。
+    mode は "md"（トラックチェンジ編集）、"html"（表示+範囲選択コメント）、
+    "slides"（スライドの画像+要素・範囲へのコメント）のいずれか。
     source_path は入力元ファイルの絶対パス（AIがフィードバック時に直接読む）。
+    deck_summary は "slides" の稿が持つスナップショットの要約（deck.summary）。
+    スナップショットの本体は data/decks/<ID>/r<稿> に置く（deck.install）。
     """
-    if mode not in ("md", "html"):
+    if mode not in SESSION_MODES:
         raise ValueError(f"不正なモード: {mode}")
     with _LOCK:
         sid = _new_id()
         while _session_path(sid).exists():
             sid = _new_id()
         now = _now()
+        first: dict[str, Any] = {
+            "index": 0, "base_text": text, "edited_html": None, "created_at": now}
+        if deck_summary is not None:
+            first["deck"] = deck_summary
         session: dict[str, Any] = {
             "id": sid,
             "title": title,
@@ -94,9 +107,7 @@ def create_session(
             "created_at": now,
             "updated_at": now,
             "status": "editing",
-            "revisions": [
-                {"index": 0, "base_text": text, "edited_html": None, "created_at": now}
-            ],
+            "revisions": [first],
             "comments": [],
         }
         _write(session)
@@ -236,24 +247,27 @@ def _compact_revision(session: dict[str, Any]) -> None:
 
 
 def add_revision(
-    session_id: str, text: str, source_path: str | None = None
+    session_id: str, text: str, source_path: str | None = None,
+    deck_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """AIによる修正稿を新リビジョンとして追加し、ステータスを editing に戻す。
 
     直前のリビジョンは差分要約に圧縮される（edited_html は破棄）。
-    source_path を渡すと入力元ファイルパスを更新する。
+    source_path を渡すと入力元ファイルパスを更新する。deck_summary は
+    スライドレビューの稿が持つスナップショットの要約（create_session と同じ）。
     """
     with _LOCK:
         s = load_session(session_id)
         _compact_revision(s)
-        s["revisions"].append(
-            {
-                "index": len(s["revisions"]),
-                "base_text": text,
-                "edited_html": None,
-                "created_at": _now(),
-            }
-        )
+        rev: dict[str, Any] = {
+            "index": len(s["revisions"]),
+            "base_text": text,
+            "edited_html": None,
+            "created_at": _now(),
+        }
+        if deck_summary is not None:
+            rev["deck"] = deck_summary
+        s["revisions"].append(rev)
         if source_path is not None:
             s["source_path"] = source_path
         s["status"] = "editing"
@@ -470,6 +484,10 @@ def add_comment(
             raise ValueError("範囲コメントにはスクリーンショット（image）が必要です")
     with _LOCK:
         s = load_session(session_id)
+        if session_mode(s) == "slides":
+            raise ValueError(
+                "スライドレビューのコメントは、スライド・要素・範囲に付けます"
+                "（add_slide_comment）")
         shot_size: tuple[int, int] | None = None
         if region_data is not None:
             if session_mode(s) != "html":
@@ -575,6 +593,116 @@ def add_region_comment(
             raise
 
 
+# ---------- スライドレビュー（mode="slides"）のコメント ----------
+# slide: スライド1枚そのものへの、element: スライドの中の要素（図形・文字の行・
+# 表のセル、HTML の要素など）への、region: スライドの上をドラッグで囲んだ範囲への
+# コメント。どれもスライドの番号（1 から）を持つ
+SLIDE_COMMENT_TARGETS = ("slide", "element", "region")
+
+
+def _check_slide_region(region: Any) -> list[float]:
+    """スライドの上の範囲 {x, y, width, height}（スライドに対する割合）を検証する。"""
+    if not isinstance(region, dict):
+        raise ValueError("範囲コメントには region（位置）が必要です")
+    box = [_region_num(region.get(k), k, 0.0, 1.0)
+           for k in ("x", "y", "width", "height")]
+    if box[2] <= 0 or box[3] <= 0:
+        raise ValueError("範囲の幅と高さは正の数にしてください")
+    if box[0] + box[2] > 1.0001 or box[1] + box[3] > 1.0001:
+        raise ValueError("範囲がスライドからはみ出しています")
+    return box
+
+
+def current_deck(session: dict[str, Any]) -> dict[str, Any]:
+    """スライドレビューの現在の稿のスナップショット（deck.json）を返す。"""
+    if session_mode(session) != "slides":
+        raise ValueError("スライドレビューのセッションではありません")
+    return _deck.load_deck(session["id"], current_revision(session)["index"])
+
+
+def add_slide_comment(
+    session_id: str,
+    target: str,
+    slide: Any,
+    text: str,
+    element_id: str = "",
+    region: Any = None,
+    screenshot: bytes | None = None,
+    author: str = "human",
+    comment_id: str | None = None,
+    tag: str = DEFAULT_COMMENT_TAG,
+) -> dict[str, Any]:
+    """スライドレビューのコメントを追加する。
+
+    target は "slide" / "element" / "region"。slide はスライドの番号（1 から）。
+    要素と範囲の中身（名前・文字・位置）はブラウザから受け取らず、保存して
+    あるスナップショットから引く。ブラウザが送るのは、どのスライドのどの要素か
+    （element_id）、どの範囲か（region。スライドに対する割合）と、その部分の
+    切り抜き画像（screenshot。PNG）だけ。範囲コメントは切り抜きが必須で、
+    要素コメントは任意（AI が MCP から付けるときは無い）。
+
+    保存するコメントは、slide（番号）と、要素なら element（deck.element_view）、
+    範囲なら region（{x, y, width, height}）と texts（範囲に掛かる要素の文字）を
+    持つ。切り抜きは image（保存名）と screenshot_size に入る。
+    """
+    if target not in SLIDE_COMMENT_TARGETS:
+        raise ValueError(
+            f"不正なコメント対象: {target!r} "
+            f"(対応: {', '.join(SLIDE_COMMENT_TARGETS)})")
+    tag = _check_tag(tag)
+    if not str(text).strip():
+        raise ValueError("コメント本文が空です")
+    cid = comment_id or _new_id("c")
+    if not re.fullmatch(_ID_PATTERN, str(cid)):
+        raise ValueError(f"不正なコメントID: {cid!r}")
+    if screenshot is not None:
+        check_region_screenshot(screenshot)
+    elif target == "region":
+        raise ValueError("範囲コメントには screenshot（PNGのbase64）が必要です")
+    with _LOCK:
+        s = load_session(session_id)
+        deck = current_deck(s)
+        slide_obj = _deck.find_slide(deck, slide)
+        if any(c["id"] == cid for c in s["comments"]):
+            raise ValueError(f"コメントIDが重複しています: {cid}")
+        comment: dict[str, Any] = {
+            "id": cid,
+            "revision": current_revision(s)["index"],
+            "quote": "",
+            "text": str(text),
+            "author": author,
+            "created_at": _now(),
+            "replies": [],
+            "target": target,
+            "slide": slide_obj["number"],
+        }
+        if target == "element":
+            el = _deck.find_element(slide_obj, element_id)
+            comment["element"] = _deck.element_view(slide_obj, el)
+            comment["quote"] = _deck.element_label(el)
+        elif target == "region":
+            box = _check_slide_region(region)
+            comment["region"] = dict(zip(("x", "y", "width", "height"), box))
+            comment["texts"] = _check_texts(_deck.region_texts(slide_obj, box))
+            comment["quote"] = region_label(comment["texts"])
+        else:
+            comment["quote"] = str(slide_obj.get("title") or "")[:120]
+        _apply_tag(comment, tag)
+        name = ""
+        if screenshot is not None:
+            name = save_image_bytes(session_id, f"shot-{cid}.png", screenshot)
+            comment["image"] = name
+            comment["screenshot_size"] = list(png_size(screenshot[:24]))
+        try:
+            s["comments"].append(comment)
+            save_session(s)
+        except Exception:
+            if name:
+                (files_dir(session_id) / name).unlink(missing_ok=True)
+            raise
+        return comment
+
+
 def region_screenshot_path(session_id: str, name: str) -> Path | None:
     """範囲コメントのスクリーンショットの絶対パス（無ければ None）。"""
     if not name:
@@ -654,7 +782,12 @@ def delete_comment(session_id: str, comment_id: str) -> dict[str, Any]:
         comment = find_comment(s, comment_id)  # 存在しなければ KeyError
         s["comments"] = [c for c in s["comments"] if c["id"] != comment_id]
         save_session(s)
-        shot = comment.get("image", "") if comment.get("target") == "region" else ""
+        # スクリーンショット（範囲コメントと、スライドレビューの要素コメントの
+        # 切り抜き）は screenshot_size を持つ。mdモードの画像コメントの image は
+        # 本文に埋め込んだ添付ファイルなので消さない
+        shot = comment.get("image", "") if (
+            comment.get("target") == "region" or comment.get("screenshot_size")
+        ) else ""
         if shot and not any(c.get("image") == shot for c in s["comments"]):
             path = region_screenshot_path(session_id, shot)
             if path is not None:
