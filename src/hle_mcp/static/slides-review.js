@@ -82,6 +82,10 @@
   let session = null;
   let sid = null;
   let deck = null;     // 現在の稿のスナップショット（deck.json）
+  // 画面に並べるスライド。今の稿のスライド（鍵は番号の文字列）と、前の稿から
+  // 消えたスライド（鍵は r<稿>s<番号>。最後にあった稿の画像で灰色に並べる）
+  let allSlides = [];
+  let placements = {}; // 前の稿へのコメントの今の置き場所（コメントID → deck_map の place）
   let draft = null;    // { cid, target, slide, element_id?, box?, rot?, region?, shot? }
   let activeCid = null;
   let editing = null;  // 編集中の対象 { cid, rid|null }
@@ -94,6 +98,8 @@
     try {
       session = await api('/api/sessions/' + sid);
       deck = await api('/api/sessions/' + sid + '/deck');
+      placements = deck.placements || {};
+      allSlides = orderSlides(deck, deck.ghosts || []);
     } catch (e) {
       $('#doc-title').textContent = 'スライドを読み込めません: ' + e.message;
       return;
@@ -148,14 +154,52 @@
   }
 
   /* ---------- スライドの並び ---------- */
-  const slideByNo = (n) => deck.slides.find((s) => s.number === n) || null;
-  const cardOf = (n) => document.querySelector('.slide-card[data-slide="' + n + '"]');
+  const slideByKey = (k) => allSlides.find((s) => s.key === k) || null;
+  const cardOf = (k) => document.querySelector('.slide-card[data-slide="' + k + '"]');
+  const ghostKey = (rev, n) => 'r' + rev + 's' + n;
+
+  /* 今の稿のスライドの間に、消えたスライドを「直前にあったスライド」の後ろへ差し込む */
+  function orderSlides(d, ghosts) {
+    const cur = d.slides.map((s) => Object.assign({}, s, {
+      key: String(s.number), revision: d.revision, ghost: false }));
+    const out = [];
+    const after = (n) => ghosts.filter((g) => g.after === n)
+      .forEach((g) => out.push(Object.assign({}, g, { ghost: true })));
+    after(0);
+    cur.forEach((s) => { out.push(s); after(s.number); });
+    // 直前のスライドが見つからないもの（念のため）は最後に置く
+    ghosts.forEach((g) => {
+      if (!out.some((x) => x.key === g.key)) out.push(Object.assign({}, g, { ghost: true }));
+    });
+    return out;
+  }
+
+  /* スライドの短い名前（カードや下書きの見出し）。消えたスライドはそう添える */
+  function slideLabel(s) {
+    return 'S' + s.number + (s.ghost ? '（削除）' : '');
+  }
+
+  /* コメントの置き場所 { key, slide, box, rot, lost, moved, element_id }。
+     前の稿へのコメントはサーバーが求めた置き場所を、今の稿へのコメントは
+     付けたときの場所をそのまま使う */
+  function placeOf(c) {
+    const p = placements[c.id];
+    if (p) return p;
+    const key = c.deck_revision != null ? ghostKey(c.deck_revision, c.slide)
+      : String(c.slide);
+    const at = commentBox(c);
+    return {
+      key: key, slide: c.slide, box: at ? at.box : null, rot: at ? at.rot : 0,
+      lost: false, moved: false,
+      element_id: c.target === 'element' && c.element ? c.element.id : null,
+    };
+  }
   const layerOf = (n) => {
     const card = cardOf(n);
     return card ? card.querySelector('.slide-layer') : null;
   };
   const imageUrl = (s) => '/api/sessions/' + encodeURIComponent(sid) + '/deck/' +
-    deck.revision + '/' + encodeURIComponent(s.image);
+    s.revision + '/' + encodeURIComponent(s.image);
 
   function buildStage() {
     const notes = $('#deck-notes');
@@ -170,10 +214,11 @@
     const rail = $('#rail');
     stage.textContent = '';
     rail.textContent = '';
-    deck.slides.forEach((s) => {
+    allSlides.forEach((s) => {
       const card = document.createElement('section');
-      card.className = 'slide-card';
-      card.dataset.slide = s.number;
+      card.className = 'slide-card' + (s.ghost ? ' ghost' : '') +
+        (s.hidden ? ' is-hidden' : '');
+      card.dataset.slide = s.key;
       const head = document.createElement('div');
       head.className = 'slide-head';
       const no = document.createElement('span');
@@ -184,10 +229,13 @@
       title.textContent = s.title || '';
       head.appendChild(no);
       head.appendChild(title);
-      if (s.hidden) {
+      if (s.ghost || s.hidden) {
         const flag = document.createElement('span');
-        flag.className = 'slide-flag';
-        flag.textContent = '非表示';
+        flag.className = 'slide-flag' + (s.ghost ? ' ghost' : '');
+        flag.textContent = s.ghost ? '削除' : '非表示';
+        if (s.ghost) {
+          flag.title = '第' + (s.revision + 1) + '稿まであり、今の稿では消えたスライド';
+        }
         head.appendChild(flag);
       }
       const tags = document.createElement('span');
@@ -196,9 +244,9 @@
       const btn = document.createElement('button');
       btn.className = 'icon-btn slide-cmt';
       btn.title = 'このスライド全体にコメント';
-      btn.setAttribute('aria-label', 'スライド ' + s.number + ' にコメント');
+      btn.setAttribute('aria-label', slideLabel(s) + ' にコメント');
       btn.appendChild(HleIcons.svg('add_comment'));
-      btn.addEventListener('click', () => createSlideDraft(s.number));
+      btn.addEventListener('click', () => createSlideDraft(s.key));
       head.appendChild(btn);
       const box = document.createElement('div');
       box.className = 'slide-box';
@@ -211,11 +259,11 @@
       img.src = imageUrl(s);
       const layer = document.createElement('div');
       layer.className = 'slide-layer';
-      layer.addEventListener('pointerdown', (e) => onLayerDown(e, s.number));
-      layer.addEventListener('pointermove', (e) => onLayerMove(e, s.number));
-      layer.addEventListener('pointerup', (e) => onLayerUp(e, s.number));
-      layer.addEventListener('pointercancel', () => onLayerCancel(s.number));
-      layer.addEventListener('pointerleave', () => onLayerLeave(s.number));
+      layer.addEventListener('pointerdown', (e) => onLayerDown(e, s.key));
+      layer.addEventListener('pointermove', (e) => onLayerMove(e, s.key));
+      layer.addEventListener('pointerup', (e) => onLayerUp(e, s.key));
+      layer.addEventListener('pointercancel', () => onLayerCancel(s.key));
+      layer.addEventListener('pointerleave', () => onLayerLeave(s.key));
       box.appendChild(img);
       box.appendChild(layer);
       card.appendChild(head);
@@ -223,10 +271,10 @@
       stage.appendChild(card);
 
       const thumb = document.createElement('button');
-      thumb.className = 'thumb';
-      thumb.dataset.slide = s.number;
-      thumb.title = 'スライド ' + s.number + (s.title ? ': ' + s.title : '');
-      thumb.setAttribute('aria-label', 'スライド ' + s.number + ' へ');
+      thumb.className = 'thumb' + (s.ghost ? ' ghost' : '') + (s.hidden ? ' is-hidden' : '');
+      thumb.dataset.slide = s.key;
+      thumb.title = slideLabel(s) + (s.title ? ': ' + s.title : '');
+      thumb.setAttribute('aria-label', slideLabel(s) + ' へ');
       const timg = document.createElement('img');
       timg.loading = 'lazy';
       timg.decoding = 'async';
@@ -242,7 +290,7 @@
       thumb.appendChild(timg);
       thumb.appendChild(tno);
       thumb.appendChild(tcount);
-      thumb.addEventListener('click', () => scrollToSlide(s.number));
+      thumb.addEventListener('click', () => scrollToSlide(s.key));
       rail.appendChild(thumb);
     });
   }
@@ -277,7 +325,7 @@
       }
       t.classList.toggle('current', on);
     });
-    if (best !== null) showSlideComments(Number(best));
+    if (best !== null) showSlideComments(best);
   }
 
   /* ---------- 今のスライドのコメント ----------
@@ -285,7 +333,7 @@
      スクロールでスライドが替わると一覧も入れ替わるので、どのカードがどの
      スライドのものかを探さずに済む。返信を書きかけ・編集中のときは、書いた
      文を消さないよう入れ替えを見送り、欄を離れてから入れ替える */
-  let currentSlide = null;  // 一覧に出しているスライドの番号
+  let currentSlide = null;  // 一覧に出しているスライドの鍵
   let wantedSlide = null;   // 入れ替えを見送っている間に、出すべきになったスライド
 
   function showSlideComments(n) {
@@ -303,13 +351,14 @@
   /* 一覧に出すコメントか（今のスライドのもの）。今の稿に無いスライドへの
      コメントは、どのスライドを見ていても出す（見失わないように） */
   function onShownSlide(c) {
-    if (c.slide === currentSlide) return true;
-    return !slideByNo(c.slide);
+    const key = placeOf(c).key;
+    if (key === currentSlide) return true;
+    return !slideByKey(key);
   }
 
   function renderSlideHead() {
     const head = $('#comments-slide');
-    const s = currentSlide == null ? null : slideByNo(currentSlide);
+    const s = currentSlide == null ? null : slideByKey(currentSlide);
     head.textContent = '';
     if (!s) return;
     const no = document.createElement('span');
@@ -320,6 +369,12 @@
     title.className = 'slide-title';
     title.textContent = s.title || 'スライド ' + s.number;
     head.appendChild(title);
+    if (s.ghost || s.hidden) {
+      const flag = document.createElement('span');
+      flag.className = 'slide-flag' + (s.ghost ? ' ghost' : '');
+      flag.textContent = s.ghost ? '削除' : '非表示';
+      head.appendChild(flag);
+    }
   }
 
   /* ---------- 要素の当たり判定 ---------- */
@@ -397,7 +452,7 @@
       if (drag.moved) paintSlide(n);
       return;
     }
-    const slide = slideByNo(n);
+    const slide = slideByKey(n);
     const p = layerPoint(n, e);
     const el = hitList(slide, p.fx, p.fy, p.w, p.h)[0] || null;
     const prev = hover;
@@ -447,18 +502,19 @@
     };
   }
 
-  /* その要素に付いている、表示中のコメント（今の稿のもの） */
+  /* その要素に付いている、表示中のコメント（前の稿のものは、今の要素に移せたもの） */
   function commentOnElement(n, elementId) {
-    const cur = session.revisions.length - 1;
-    return session.comments.find((c) =>
-      c.target === 'element' && c.slide === n && c.revision === cur &&
-      c.element && c.element.id === elementId && commentShown(c)) || null;
+    return session.comments.find((c) => {
+      if (c.target !== 'element' || !commentShown(c)) return false;
+      const at = placeOf(c);
+      return at.key === n && !at.lost && at.element_id === elementId;
+    }) || null;
   }
 
   /* クリック。いちばん小さい要素を選ぶ。下書きがその場所の要素を指していれば、
      ひとつ外側の要素に切り替える。コメント済みの要素は、まずそのコメントを開く */
   function clickAt(n, p) {
-    const list = hitList(slideByNo(n), p.fx, p.fy, p.w, p.h);
+    const list = hitList(slideByKey(n), p.fx, p.fy, p.w, p.h);
     if (!list.length) {
       if (draft) {
         cancelDraft();
@@ -570,7 +626,7 @@
   }
 
   async function createElementDraft(n, el) {
-    const slide = slideByNo(n);
+    const slide = slideByKey(n);
     let shot = null;
     try {
       shot = await cropSlide(n, elementCropBox(slide, el));
@@ -580,7 +636,7 @@
     setDraft({
       target: 'element', slide: n, element_id: el.id,
       box: el.box, rot: el.rot || 0, shot: shot,
-    }, 'S' + n + '・' + kindLabel(el) + ': ' + elementLabel(el), 'image');
+    }, slideLabel(slide) + '・' + kindLabel(el) + ': ' + elementLabel(el), 'image');
   }
 
   async function createRegionDraft(n, r) {
@@ -598,13 +654,13 @@
       width: round(Math.min(r.width, 1 - r.x)), height: round(Math.min(r.height, 1 - r.y)),
     };
     setDraft({ target: 'region', slide: n, region: region, shot: shot },
-      'S' + n + '・囲んだ範囲', 'screenshot_region');
+      slideLabel(slideByKey(n)) + '・囲んだ範囲', 'screenshot_region');
   }
 
   function createSlideDraft(n) {
-    const s = slideByNo(n);
+    const s = slideByKey(n);
     setDraft({ target: 'slide', slide: n },
-      'S' + n + '・スライド全体' + (s.title ? ': ' + s.title : ''), 'image');
+      slideLabel(s) + '・スライド全体' + (s.title ? ': ' + s.title : ''), 'image');
   }
 
   /* 下書き欄を開く。shotUrl は AI に渡る切り抜きで、そのまま見せる。既に開いていれば、
@@ -637,10 +693,13 @@
     if (!draft) return;
     const text = $('#draft-text').value.trim();
     if (!text) { $('#draft-text').focus(); return; }
+    const entry = slideByKey(draft.slide);
     const body = {
       id: draft.cid, text: text, author: 'human',
-      target: draft.target, slide: draft.slide, tag: selectedTag('draft-tag'),
+      target: draft.target, slide: entry.number, tag: selectedTag('draft-tag'),
     };
+    // 消えたスライドへは、最後にあった稿の番号と一緒に送る
+    if (entry.ghost) body.deck_revision = entry.revision;
     if (draft.target === 'element') body.element_id = draft.element_id;
     if (draft.target === 'region') body.region = draft.region;
     if (draft.shot) body.screenshot = draft.shot.slice(draft.shot.indexOf(',') + 1);
@@ -651,7 +710,7 @@
       draft = null;
       $('#comment-draft').hidden = true;
       activeCid = comment.id;
-      currentSlide = wantedSlide = comment.slide;
+      currentSlide = wantedSlide = placeOf(comment).key;
       renderComments();
       applyHighlights();
     } catch (e) {
@@ -710,17 +769,23 @@
     const cur = session.revisions.length - 1;
     let slideActive = false;
     session.comments.forEach((c, i) => {
-      if (c.slide !== n || !commentShown(c)) return;
-      // 前の稿で付けた場所は、今の稿ではスライドが書き換わっていることがある。
-      // 同じ位置に描くが、見た目と番号で前の稿のものだと分かるようにする
+      const at = placeOf(c);
+      if (at.key !== n || !commentShown(c)) return;
+      // 前の稿のコメントは、今の稿の位置へ移したもの（サーバーの deck_map）。
+      // 見た目と番号で前の稿のものだと分かるようにする。スライドが作り直されて
+      // 位置を移せなかったもの（lost）は枠を出さず、見出しの番号だけにする
       const stale = typeof c.revision === 'number' && c.revision < cur;
-      const at = commentBox(c);
-      if (!at) {
-        tags.appendChild(tagEl(c, i + 1, stale));
+      if (!at.box) {
+        const tag = tagEl(c, i + 1, stale);
+        if (at.lost) {
+          tag.classList.add('lost');
+          tag.title = 'スライドが作り直されたため、枠は出していません（クリックでコメントを開く）';
+        }
+        tags.appendChild(tag);
         if (c.id === activeCid) slideActive = true;
         return;
       }
-      const el = boxEl(at.box, at.rot,
+      const el = boxEl(at.box, at.rot || 0,
         'cmt' + (c.target === 'region' ? ' region' : '') +
         (c.id === activeCid ? ' active' : '') + (stale ? ' stale' : ''));
       el.dataset.cid = c.id;
@@ -755,9 +820,11 @@
   function applyHighlights() {
     const counts = {};
     session.comments.forEach((c) => {
-      if (commentShown(c) && c.slide != null) counts[c.slide] = (counts[c.slide] || 0) + 1;
+      if (!commentShown(c) || c.slide == null) return;
+      const key = placeOf(c).key;
+      counts[key] = (counts[key] || 0) + 1;
     });
-    deck.slides.forEach((s) => paintSlide(s.number));
+    allSlides.forEach((s) => paintSlide(s.key));
     document.querySelectorAll('.thumb').forEach((t) => {
       const badge = t.querySelector('.thumb-count');
       const k = counts[t.dataset.slide] || 0;
@@ -1000,13 +1067,19 @@
   function revNote(c) {
     const cur = session.revisions.length - 1;
     if (typeof c.revision !== 'number' || c.revision >= cur) return '';
-    return '<span class="rev-note">第' + (c.revision + 1) + '稿への' +
-      TAG_LABELS[tagOf(c)] + '</span>';
+    // 番号が変わったスライドは、付けたときの番号を添える。位置を移せなかった
+    // （スライドが作り直された）ものは、枠を出していないことを添える
+    const at = placeOf(c);
+    return '<span class="rev-note">第' + (c.revision + 1) + '稿の' +
+      (at.moved ? 'S' + esc(c.slide) + 'への' : '') + TAG_LABELS[tagOf(c)] +
+      (at.lost ? '・作り直されたため枠なし' : '') + '</span>';
   }
 
   /* カード先頭の引用。どのスライドか（S3）を添え、切り抜きがあればその縮小を見せる */
   function cardQuoteHtml(c, n) {
-    const where = 'S' + esc(c.slide);
+    const at = placeOf(c);
+    const entry = slideByKey(at.key);
+    const where = esc(entry ? slideLabel(entry) : 'S' + at.slide);
     let what;
     if (c.target === 'region') {
       what = '<span class="inline-ico">' + HleIcons.html('screenshot_region') + '</span>' +
@@ -1210,10 +1283,11 @@
   function activateComment(cid, scrollStage) {
     activeCid = cid;
     const c = session.comments.find((x) => x.id === cid);
-    if (c && slideByNo(c.slide) && c.slide !== currentSlide) {
-      wantedSlide = c.slide;
+    const key = c ? placeOf(c).key : null;
+    if (c && slideByKey(key) && key !== currentSlide) {
+      wantedSlide = key;
       if (!editing && !sidebarBusy()) {
-        currentSlide = c.slide;
+        currentSlide = key;
         renderComments();
       }
     }
@@ -1233,7 +1307,7 @@
   function jumpToComment(cid) {
     const c = session.comments.find((x) => x.id === cid);
     if (!c) return;
-    const card = cardOf(c.slide);
+    const card = cardOf(placeOf(c).key);
     if (!card) {
       toast('スライド ' + c.slide + ' は今の稿にありません');
       return;

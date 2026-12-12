@@ -108,6 +108,17 @@
   font-size: 10px;
 }
 .slide-tags { display: inline-flex; gap: 4px; }
+/* 今の稿で消えたスライド（最後にあった稿の画像）と、非表示にしたスライドは
+   灰色に沈める。コメントは今までどおり付けられる */
+.slide-card.ghost .slide-box img, .slide-card.is-hidden .slide-box img,
+.thumb.ghost img, .thumb.is-hidden img {
+  filter: grayscale(1); opacity: .45;
+}
+.slide-card.ghost .slide-box, .slide-card.is-hidden .slide-box { background: var(--sidebar); }
+.slide-card.ghost .slide-title { text-decoration: line-through; }
+.slide-flag.ghost { color: var(--red); border-color: currentColor; }
+/* 作り直されて位置を移せなかった前の稿のコメント（枠を出さず、見出しの番号だけ） */
+.el-tag.lost { outline: 1px dashed #80868b; outline-offset: 1px; }
 .slide-head .icon-btn { width: 28px; height: 28px; }
 .slide-head .icon-btn .ico { width: 18px; height: 18px; }
 

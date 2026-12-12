@@ -30,7 +30,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import Image, MCPServer
 
-from . import deck, deck_render, feedback, storage, webserver
+from . import deck, deck_map, deck_render, feedback, storage, webserver
 
 server = MCPServer(
     name="human-lang-embedding",
@@ -155,10 +155,31 @@ def _deck_summary(snapshot: dict, slide_selector: str) -> dict:
     return info
 
 
+def _slide_changes(session: dict) -> dict | None:
+    """前の稿から番号が変わった・消えたスライド（変わらないものは省く）。
+
+    対応はここで求めて保存しておき、校正画面はそれを読む（deck_map）。
+    """
+    if len(session["revisions"]) < 2:
+        return None
+    try:
+        history = deck_map.DeckHistory(session)
+    except Exception:  # noqa: BLE001  対応が求められなくても稿は登録できている
+        return None
+    m = history.maps.get(session["revisions"][-1]["index"], {}).get("slides", {})
+    moved = {k: v for k, v in m.items() if v is not None and str(v) != k}
+    deleted = sorted(int(k) for k, v in m.items() if v is None)
+    return {"moved": moved, "deleted": deleted}
+
+
 def _slides_result(port: int, session: dict, snapshot: dict, opened: bool,
                    message: str) -> str:
     url = webserver.session_url(port, session["id"])
-    return _dumps(_with_server_note(port, {
+    changes = _slide_changes(session)
+    extra = {} if changes is None else {
+        # 前の稿の番号 → 今の稿の番号。前の稿へのコメントはこの対応で今の稿に移る
+        "slides_from_previous": changes}
+    return _dumps(_with_server_note(port, {**extra,
         "session_id": session["id"],
         "title": session["title"],
         "mode": "slides",

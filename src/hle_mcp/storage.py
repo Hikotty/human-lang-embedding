@@ -620,6 +620,28 @@ def current_deck(session: dict[str, Any]) -> dict[str, Any]:
     return _deck.load_deck(session["id"], current_revision(session)["index"])
 
 
+def _ghost_deck(session: dict[str, Any], revision: Any, slide: Any) -> dict[str, Any]:
+    """消えたスライドへのコメントの宛先の稿のスナップショット。
+
+    revision の slide 枚目が、今の稿までのどこかで消えたスライドでなければ
+    ValueError（今あるスライドには、今の稿の番号で付ける）。
+    """
+    from . import deck_map  # deck_map は deck と storage の間にあり、循環を避ける
+
+    if isinstance(revision, bool) or not isinstance(revision, int) or \
+            not 0 <= revision < current_revision(session)["index"]:
+        raise ValueError(f"不正な稿の番号です: {revision!r}")
+    key = deck_map.ghost_key(revision, slide) if isinstance(slide, int) else ""
+    history = deck_map.DeckHistory(session)
+    if not any(g["key"] == key for g in history.ghosts()):
+        raise ValueError(
+            f"第{revision + 1}稿のスライド {slide} は、消えたスライドではありません")
+    deck = history.decks.get(revision)
+    if deck is None:
+        raise ValueError(f"第{revision + 1}稿のスナップショットがありません")
+    return deck
+
+
 def add_slide_comment(
     session_id: str,
     target: str,
@@ -631,8 +653,13 @@ def add_slide_comment(
     author: str = "human",
     comment_id: str | None = None,
     tag: str = DEFAULT_COMMENT_TAG,
+    deck_revision: Any = None,
 ) -> dict[str, Any]:
     """スライドレビューのコメントを追加する。
+
+    deck_revision は、前の稿から消えたスライド（画面で灰色に並べているもの）へ
+    付けるときの、そのスライドが最後にあった稿の番号。slide・要素・範囲は
+    その稿のスナップショットで引き、コメントにも deck_revision を残す。
 
     target は "slide" / "element" / "region"。slide はスライドの番号（1 から）。
     要素と範囲の中身（名前・文字・位置）はブラウザから受け取らず、保存して
@@ -661,7 +688,10 @@ def add_slide_comment(
         raise ValueError("範囲コメントには screenshot（PNGのbase64）が必要です")
     with _LOCK:
         s = load_session(session_id)
-        deck = current_deck(s)
+        if deck_revision is None:
+            deck = current_deck(s)
+        else:
+            deck = _ghost_deck(s, deck_revision, slide)
         slide_obj = _deck.find_slide(deck, slide)
         if any(c["id"] == cid for c in s["comments"]):
             raise ValueError(f"コメントIDが重複しています: {cid}")
@@ -676,6 +706,8 @@ def add_slide_comment(
             "target": target,
             "slide": slide_obj["number"],
         }
+        if deck_revision is not None:
+            comment["deck_revision"] = deck_revision
         if target == "element":
             el = _deck.find_element(slide_obj, element_id)
             comment["element"] = _deck.element_view(slide_obj, el)

@@ -26,6 +26,7 @@ deck.json の形:
           "image": "slide-001.png", "width": 画像の幅px, "height": 画像の高さpx,
           "size": {"width": .., "height": .., "unit": "emu" | "px"},
           "title": 見出し, "hidden": 非表示スライドか（pptx）,
+          "slide_id": pptx の sldId の id（並べ替えても変わらない。無いこともある）,
           "elements": [
             {"id": "e1", "kind": 種類, "text": 文字, "box": [x, y, 幅, 高さ],
              "rot": 回転（度。無ければ 0）, "parent": 親の要素の id, …}

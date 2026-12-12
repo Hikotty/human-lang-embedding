@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import deck, feedback, storage, versioning
+from . import deck, deck_map, feedback, storage, versioning
 
 APP_NAME = "hle-mcp"
 DEFAULT_PORT = 8917
@@ -634,6 +634,11 @@ class _Handler(BaseHTTPRequestHandler):
             index = int(rev) if rev.isdigit() else storage.current_revision(s)["index"]
             snapshot = deck.load_deck(parts[2], index)
             snapshot["revision"] = index
+            if index == storage.current_revision(s)["index"]:
+                # 前の稿から消えたスライドと、前の稿に付けたコメントの今の置き場所
+                history = deck_map.DeckHistory(s)
+                snapshot["ghosts"] = history.ghosts()
+                snapshot["placements"] = history.placements(s["comments"])
             self._send_json(snapshot)
         elif len(parts) == 6 and parts[:2] == ["api", "sessions"] \
                 and parts[3] == "deck" and parts[4].isdigit():
@@ -727,6 +732,7 @@ class _Handler(BaseHTTPRequestHandler):
                     author=str(body.get("author", "human")),
                     comment_id=body.get("id"),
                     tag=tag,
+                    deck_revision=body.get("deck_revision"),
                 )
                 self._send_json(comment)
                 return

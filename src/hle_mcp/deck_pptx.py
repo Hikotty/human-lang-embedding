@@ -501,9 +501,13 @@ def parse_pptx(src: Path) -> dict[str, Any]:
         tree = _child(_child(root, "cSld"), "spTree")
         if tree is not None:
             items.walk(tree, [], None)
+        # sldId の id はファイルの中でスライドごとに一意で、PowerPoint で並べ替えても
+        # 変わらない（稿をまたいでスライドを対応付ける手がかりの1つ。deck_map.py）
+        sid = sld.get("id")
         slides.append({
             "hidden": root.get("show") in ("0", "false"),
             "title": items.title, "elements": items.items,
+            "slide_id": int(sid) if sid and sid.isdigit() else None,
         })
     for theme in themes:
         fonts |= _fonts_in(_child(_child(pkg.xml(theme), "themeElements"), "fontScheme"))
@@ -729,6 +733,8 @@ def render(src: Path, out_dir: Path) -> dict[str, Any]:
             "title": title[:200], "hidden": bool(info["hidden"]),
             "elements": elements,
         })
+        if info.get("slide_id") is not None:
+            slides[-1]["slide_id"] = info["slide_id"]
     if parsed:
         note = _font_warning(parsed["fonts"], drawn["families"])
         if note:

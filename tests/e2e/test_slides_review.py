@@ -292,15 +292,22 @@ def test_new_revision_reloads_and_marks_old_comments(open_slides):
     add_slides_revision(sid, slides=1)
     # 新しい稿が出たら、画面は自分で読み直す
     expect(page.locator("#doc-meta")).to_contain_text("第2稿", timeout=10000)
-    expect(page.locator(".slide-card")).to_have_count(1)
+    # 消えた 2 枚目は、第1稿の画像のまま灰色で並ぶ
+    expect(page.locator(".slide-card")).to_have_count(2)
+    ghost = page.locator(".slide-card[data-slide='r0s2']")
+    expect(ghost).to_have_class("slide-card ghost")
+    expect(ghost.locator(".slide-flag")).to_have_text("削除")
     stale = page.locator(".slide-card[data-slide='1'] .el-box.cmt.stale")
     expect(stale).to_have_count(1)
     expect(stale.locator(".el-tag")).to_have_text("C1・第1稿")
-    expect(page.locator(".cmt-group[data-group='past'] .comment-card")).to_have_count(2)
-    # 今の稿に無いスライドへのコメントは、押すとその旨を伝える
-    page.locator(".comment-card .quote", has_text="S2").click()
-    expect(page.locator("#toast")).to_contain_text("スライド 2 は今の稿にありません")
+    expect(page.locator(".cmt-group[data-group='past'] .comment-card")).to_have_count(1)
+    # 消えたスライドへ移ると、一覧もそのスライドのコメントになる
+    page.locator(".thumb[data-slide='r0s2']").click()
+    expect(page.locator(".comment-card .quote")).to_contain_text("S2（削除）")
+    expect(ghost.locator(".el-box.cmt.stale")).to_have_count(1)
     # 今の稿へのコメントは、ふつうの枠になる
+    page.locator(".thumb[data-slide='1']").click()
+    expect(page.locator("#comments-slide .slide-no")).to_have_text("1")
     click(page, 1, 0.1, 0.3)
     submit(page, "今の稿")
     expect(page.locator(".el-box.cmt:not(.stale)")).to_have_count(1)

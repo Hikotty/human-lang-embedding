@@ -394,14 +394,16 @@ def test_slides_feedback_note_explains_html_selectors():
     assert "selector" in note and "python-pptx" not in note
 
 
-def test_past_revision_comments_have_no_slide_image():
+def test_past_revision_comments_point_to_the_slide_now():
+    """前の稿へのコメントは、今の稿で当たるスライドの番号と画像を持つ。"""
     s = slides_session()
     storage.add_slide_comment(s["id"], "slide", 1, "前の稿への指摘")
     add_slides_revision(s["id"])
     fb = feedback.build_feedback(storage.load_session(s["id"]))
     assert fb["revision_index"] == 1
-    assert fb["comments"][0]["revision"] == 0
-    assert "slide_image" not in fb["comments"][0]
+    view = fb["comments"][0]
+    assert view["revision"] == 0 and view["now"] == {"slide": 1}
+    assert view["slide_image"].endswith("/r1/slide-001.png")
 
 
 # ---------- Web API ----------
