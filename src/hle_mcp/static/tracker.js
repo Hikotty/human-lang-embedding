@@ -3213,6 +3213,11 @@
     followSpan: followSpan,
     baseText: baseText,
     rangeFromBase: rangeFromBase,
+    // 今の原稿の文字数。result_text と同じく削除した文字を除き、人間の追加を
+    // 含める。改行と画像・動画・音声の段落は数えない。サロゲートペアは1字
+    charCount: function () {
+      return editor ? Array.from(resultIndex().text).length : 0;
+    },
     // コメントの選択・絞り込みを変えたあと、式の上のコメントの色を付け直す
     refreshMath: function () { refreshMathViews(); },
     // 要素が隠した TeX の段落の中なら、代わりに見えている式（ウィジェット）を返す

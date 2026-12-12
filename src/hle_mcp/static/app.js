@@ -91,6 +91,7 @@
     Tracker.init($('#editor'), rev.base_text, initialHtml.html, onEdited,
       { sessionId: sid, onImageFile: handleMediaFiles,
         onImageCommentsDropped: dropImageComments, mediaKind: mediaKind });
+    charCount = Tracker.charCount();
     renderMeta();
     initCommentFilter();
     renderComments();
@@ -193,6 +194,8 @@
       : '<span class="badge">校正中</span>';
     $('#doc-meta').innerHTML = st +
       ' ID: ' + esc(session.id) + '　第' + revNo + '稿' +
+      '　<span id="doc-chars" title="' + CHAR_COUNT_TITLE + '">' +
+      charCountText() + '</span>' +
       (session.workspace ? '　' + esc(session.workspace) : '');
     const done = session.status === 'reviewed';
     $('#btn-complete').classList.toggle('done', done);
@@ -200,6 +203,31 @@
     const label = done ? '校正完了済み' : '校正完了';
     $('#btn-complete').title = label;
     $('#btn-complete').setAttribute('aria-label', label);
+  }
+
+  /* ---------- 文字数 ----------
+     ヘッダーに今の原稿の文字数を出す。本文全体をなめるので、打鍵ごとには
+     数えず、編集が落ち着いてから数え直す */
+  const CHAR_COUNT_TITLE = '文字数: 削除した文字を除き、追加した文字を含む' +
+    '（改行と画像・動画・音声は数えない）';
+  let charCount = 0;
+  let charTimer = null;
+
+  function charCountText() {
+    return charCount.toLocaleString('ja-JP') + '字';
+  }
+
+  function updateCharCount() {
+    clearTimeout(charTimer);
+    charTimer = null;
+    charCount = Tracker.charCount();
+    const el = $('#doc-chars');
+    if (el) el.textContent = charCountText();
+  }
+
+  function scheduleCharCount() {
+    clearTimeout(charTimer);
+    charTimer = setTimeout(updateCharCount, 200);
   }
 
   /* ---------- ブラウザへの退避 ----------
@@ -285,6 +313,7 @@
     dirty = true;
     writeBackup();
     clearJumpHighlight();
+    scheduleCharCount();
     if (!retryTimer) setSaveState('未保存…');
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveDoc, 700);

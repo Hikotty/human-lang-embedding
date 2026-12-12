@@ -86,6 +86,8 @@ html, body {
   background: var(--blue-bg); color: var(--blue); margin-right: 6px; font-weight: 600;
 }
 #doc-meta .badge.reviewed { background: var(--green-bg); color: var(--green); }
+/* 数え直しで幅が揺れないよう、数字を等幅にする */
+#doc-chars { font-variant-numeric: tabular-nums; }
 #actions { display: flex; align-items: center; gap: 4px; }
 /* 役割の近いボタンをまとめ、まとまりの間に細い仕切りを引く */
 #actions .tb-group {
