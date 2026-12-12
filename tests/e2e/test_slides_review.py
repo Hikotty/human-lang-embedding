@@ -235,7 +235,8 @@ def test_commented_element_opens_its_comment_first(open_slides):
         session["id"], "element", 1, "差し替える", element_id="e3")
     storage.add_slide_comment(session["id"], "slide", 2, "二枚目")
     page, sid = open_slides(session)
-    expect(page.locator(".comment-card")).to_have_count(2)
+    # 一覧には今見ているスライド（1 枚目）のコメントだけが出る
+    expect(page.locator(".comment-card")).to_have_count(1)
     click(page, 1, 0.7, 0.4)
     expect(page.locator(f".comment-card[data-cid='{c['id']}']")).to_have_class(
         "comment-card active")
@@ -245,9 +246,13 @@ def test_commented_element_opens_its_comment_first(open_slides):
     click(page, 1, 0.7, 0.4)
     expect(page.locator("#draft-quote")).to_contain_text("S1・画像: グラフの画像")
     page.keyboard.press("Escape")
-    # 枠の番号を押してもコメントが開く。カードを押すとそのスライドへ移る
+    # 枠の番号を押してもコメントが開く（一覧はそのスライドのものに替わる）
     page.locator(".slide-card[data-slide='2'] .slide-tags .el-tag").click()
     expect(page.locator(".comment-card.active .quote")).to_contain_text("S2")
+    expect(page.locator(".comment-card")).to_have_count(1)
+    # 1 枚目に戻ると一覧も戻り、カードを押すとそのスライドの枠へ移る
+    page.locator(".thumb[data-slide='1']").click()
+    expect(page.locator(f".comment-card[data-cid='{c['id']}']")).to_be_visible()
     page.locator(f".comment-card[data-cid='{c['id']}'] .quote").click()
     expect(page.locator(".slide-card[data-slide='1'] .el-box.cmt.active")).to_be_in_viewport()
 

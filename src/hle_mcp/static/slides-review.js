@@ -114,6 +114,13 @@
       }
     });
     $('#btn-update-reload').addEventListener('click', reloadForUpdate);
+    $('#sidebar').addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (wantedSlide != null && wantedSlide !== currentSlide) {
+          showSlideComments(wantedSlide);
+        }
+      }, 0);
+    });
     $('#stage').addEventListener('scroll', scheduleCurrent, { passive: true });
     document.addEventListener('keydown', onKeyDown);
     markCurrent();
@@ -270,6 +277,49 @@
       }
       t.classList.toggle('current', on);
     });
+    if (best !== null) showSlideComments(Number(best));
+  }
+
+  /* ---------- 今のスライドのコメント ----------
+     右の一覧には、画面の中央にいちばん近いスライドのコメントだけを出す。
+     スクロールでスライドが替わると一覧も入れ替わるので、どのカードがどの
+     スライドのものかを探さずに済む。返信を書きかけ・編集中のときは、書いた
+     文を消さないよう入れ替えを見送り、欄を離れてから入れ替える */
+  let currentSlide = null;  // 一覧に出しているスライドの番号
+  let wantedSlide = null;   // 入れ替えを見送っている間に、出すべきになったスライド
+
+  function showSlideComments(n) {
+    wantedSlide = n;
+    if (n === currentSlide) return;
+    if (sidebarBusy() || editing) return;
+    currentSlide = n;
+    renderComments();
+    const list = $('#comment-list');
+    list.classList.remove('swap');
+    void list.offsetWidth;  // アニメーションをかけ直す
+    list.classList.add('swap');
+  }
+
+  /* 一覧に出すコメントか（今のスライドのもの）。今の稿に無いスライドへの
+     コメントは、どのスライドを見ていても出す（見失わないように） */
+  function onShownSlide(c) {
+    if (c.slide === currentSlide) return true;
+    return !slideByNo(c.slide);
+  }
+
+  function renderSlideHead() {
+    const head = $('#comments-slide');
+    const s = currentSlide == null ? null : slideByNo(currentSlide);
+    head.textContent = '';
+    if (!s) return;
+    const no = document.createElement('span');
+    no.className = 'slide-no';
+    no.textContent = s.number;
+    head.appendChild(no);
+    const title = document.createElement('span');
+    title.className = 'slide-title';
+    title.textContent = s.title || 'スライド ' + s.number;
+    head.appendChild(title);
   }
 
   /* ---------- 要素の当たり判定 ---------- */
@@ -601,6 +651,7 @@
       draft = null;
       $('#comment-draft').hidden = true;
       activeCid = comment.id;
+      currentSlide = wantedSlide = comment.slide;
       renderComments();
       applyHighlights();
     } catch (e) {
@@ -1007,15 +1058,22 @@
 
   function renderComments() {
     const list = $('#comment-list');
-    if (!session.comments.length) {
-      list.innerHTML = '<div class="empty-note">コメントはまだありません。</div>';
-      return;
-    }
+    // 見送っていた入れ替えは、書きかけの欄が無くなった時点で行う
+    if (wantedSlide != null && wantedSlide !== currentSlide && !editing &&
+        !sidebarBusy()) currentSlide = wantedSlide;
+    renderSlideHead();
     // 番号は全コメントの通し番号を保ち、絞り込みで隠すものだけ描かない
     // （解決しても、残ったカードの番号は変わらない）
-    const visible = session.comments
+    const mine = session.comments
       .map((c, i) => ({ c: c, n: i + 1 }))
-      .filter((x) => commentVisible(x.c));
+      .filter((x) => onShownSlide(x.c));
+    if (!mine.length) {
+      list.innerHTML = '<div class="empty-note">' +
+        (session.comments.length ? 'このスライドにコメントはありません。'
+          : 'コメントはまだありません。') + '</div>';
+      return;
+    }
+    const visible = mine.filter((x) => commentVisible(x.c));
     if (!visible.length) {
       list.innerHTML = '<div class="empty-note">この絞り込みに合う' +
         'コメントはありません。</div>';
@@ -1151,6 +1209,14 @@
 
   function activateComment(cid, scrollStage) {
     activeCid = cid;
+    const c = session.comments.find((x) => x.id === cid);
+    if (c && slideByNo(c.slide) && c.slide !== currentSlide) {
+      wantedSlide = c.slide;
+      if (!editing && !sidebarBusy()) {
+        currentSlide = c.slide;
+        renderComments();
+      }
+    }
     document.querySelectorAll('.comment-card').forEach((card) =>
       card.classList.toggle('active', card.dataset.cid === cid));
     applyHighlights();

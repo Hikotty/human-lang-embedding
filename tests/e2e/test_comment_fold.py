@@ -80,7 +80,7 @@ def test_slides_review_folds_long_comments(browser, web_port):
     s = slides_session()
     long_c = storage.add_slide_comment(s["id"], "slide", 1, LONG)
     storage.add_reply(s["id"], long_c["id"], "AIの長い返信です。" * 5, "ai")
-    storage.add_slide_comment(s["id"], "slide", 2, SHORT)
+    storage.add_slide_comment(s["id"], "slide", 1, SHORT)
     context, page = open_page(browser, web_port, s["id"], ".comment-card")
     try:
         check_fold(page, long_c["id"], "AIの長い返信です。" * 5)

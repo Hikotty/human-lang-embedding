@@ -221,3 +221,20 @@
 .el-chip.below { bottom: auto; top: 100%; margin: 3px 0 0; }
 
 #sidebar .hint { margin-bottom: 10px; }
+
+/* 一覧に出しているスライド（画面の中央にいちばん近いスライド） */
+#comments-slide {
+  display: flex; align-items: center; gap: 8px; min-height: 22px;
+  margin: 0 0 8px; padding: 0 0 6px; border-bottom: 1px solid var(--divider);
+  font-size: 12px; color: var(--text-2);
+}
+#comments-slide:empty { display: none; }
+/* スライドが替わって一覧を入れ替えたことを、短い動きで伝える */
+#comment-list.swap { animation: hle-swap .18s ease-out; }
+@keyframes hle-swap {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #comment-list.swap { animation: none; }
+}
