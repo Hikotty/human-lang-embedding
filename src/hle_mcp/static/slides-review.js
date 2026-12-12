@@ -920,8 +920,8 @@
   function bodyHtml(cid, rid, o) {
     if (isEditing(cid, rid)) return editFormHtml(cid, rid, o.text, tagOf(o));
     const key = targetKey(cid, rid);
-    return '<div class="body">' + esc(o.text) + '</div>' +
-      '<div class="card-actions">' +
+    return HleFold.body(key, o.text) +
+      '<div class="card-actions">' + HleFold.toggle(key, o.text) +
       (rid ? '' : resolveBtnHtml(cid)) +
       '<button class="icon-btn" data-edit="' + key + '" title="編集" aria-label="編集">' +
       HleIcons.html('edit') + '</button>' +
@@ -1022,6 +1022,7 @@
       return;
     }
     list.innerHTML = groupsHtml(visible, cardHtml, resolvedCardHtml);
+    HleFold.bind(list);
     bindTagSelect(list);
     list.querySelectorAll('button[data-reopen]').forEach((btn) => {
       btn.addEventListener('click', () => resolveComment(btn.dataset.reopen, false));

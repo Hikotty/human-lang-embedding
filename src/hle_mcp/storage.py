@@ -1052,7 +1052,15 @@ def update_base_text(session_id: str, text: str) -> dict[str, Any]:
 # 持つ（ポートが変わるとブラウザの localStorage は別のオリジンになって消える。
 # サーバーが <html data-theme> に書いて返せば、読み込み時にちらつかない）
 THEMES = ("light", "dark")
-DEFAULT_SETTINGS: dict[str, Any] = {"theme": "light"}
+# fold_chars: コメントと返信の本文がこの文字数を超えたら、カードでは先頭だけを
+# 見せて折りたたむ（カードの大きさをそろえる）。0 は折りたたまない
+FOLD_CHARS_MAX = 5000
+DEFAULT_SETTINGS: dict[str, Any] = {"theme": "light", "fold_chars": 100}
+
+
+def _valid_fold_chars(value: Any) -> bool:
+    return (isinstance(value, int) and not isinstance(value, bool)
+            and 0 <= value <= FOLD_CHARS_MAX)
 
 
 def settings_path() -> Path:
@@ -1071,8 +1079,12 @@ def load_settings() -> dict[str, Any]:
         raw = json.loads(settings_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return settings
-    if isinstance(raw, dict) and raw.get("theme") in THEMES:
+    if not isinstance(raw, dict):
+        return settings
+    if raw.get("theme") in THEMES:
         settings["theme"] = raw["theme"]
+    if _valid_fold_chars(raw.get("fold_chars")):
+        settings["fold_chars"] = raw["fold_chars"]
     return settings
 
 
@@ -1087,6 +1099,12 @@ def save_settings(changes: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             f"配色は {' / '.join(THEMES)} のどれかを指定してください: "
             f"{changes['theme']!r}"
+        )
+    if "fold_chars" in changes and not _valid_fold_chars(changes["fold_chars"]):
+        raise ValueError(
+            "コメントを折りたたむ文字数は 0〜"
+            f"{FOLD_CHARS_MAX} の整数で指定してください（0 は折りたたまない）: "
+            f"{changes['fold_chars']!r}"
         )
     with _LOCK:
         settings = load_settings()

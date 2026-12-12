@@ -36,5 +36,6 @@ style.css の画像コメントの印（comment）も、同じ path を data: UR
   send                   34e2232851b874c646ed77f1e90b85c9649e25605c636efdc351673579487675
   smart_toy              60aaad055401e813e6c849f43bfbea7a30198d2dcdc1caf23a5e2a64d7d97651
   task_alt               ac591138170daa88019cfe1eba5f3e67c7b03e9db192ff016817602d6bf2bcf7
+  unfold_less            f32a327b61a1585fb18bb0e4de60c772348c62ba40793fbb121147e3a11a302f
   undo                   ed40d5c1ea954d7bd5e292e744b315662252685374dc7a86ed5ad872014244be
   volume_up              53e1499625a35bba9a86ae6650845357e937709b1f872d7bae1d513c4ef0dc5f

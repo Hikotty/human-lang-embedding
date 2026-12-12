@@ -20,6 +20,12 @@
         <input type="checkbox" id="dark-toggle" role="switch" aria-label="ダークモード">
         <span class="switch" aria-hidden="true"></span>
       </label>
+      <label class="fold-setting"
+             title="コメントの折りたたみ: この文字数を超えるコメントと返信は、カードに先頭だけを表示します（0 で折りたたまない）。校正エディタ・HTMLレビュー・スライドレビューに効き、次に開いた画面から反映されます">
+        <span data-icon="unfold_less"></span>
+        <input type="number" id="fold-chars" min="0" max="5000" step="10"
+               aria-label="コメントを折りたたむ文字数">
+      </label>
       <input id="search-query" placeholder="ID・タイトルで検索">
       <input id="search-workspace" placeholder="ワークスペースで検索">
       <a class="nav-link icon-btn" href="/" title="セッション一覧へ" aria-label="一覧"><span data-icon="format_list_bulleted"></span></a>

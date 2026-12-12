@@ -740,6 +740,13 @@ html, body {
    チェックボックスを見えなくしてつまみの上に重ね、クリックとキーボード
    （Tab で入り、Space で切り替え）はそのまま効かせる。オンかどうかは
    色だけでなくつまみの位置でも示す。溝の色は周りに対して 3:1 以上 */
+/* コメントを折りたたむ文字数（管理画面） */
+.fold-setting {
+  display: inline-flex; align-items: center; gap: 4px; color: var(--text-2);
+  padding: 0 4px;
+}
+.fold-setting > .ico, .fold-setting > [data-icon] .ico { width: 20px; height: 20px; }
+#actions .fold-setting input { width: 76px; padding: 6px 6px; }
 .theme-toggle {
   position: relative; display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap;

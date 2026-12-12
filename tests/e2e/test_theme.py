@@ -115,7 +115,7 @@ def test_admin_switch_saves_and_survives_reload(context, web_port):
     page.wait_for_function(
         "() => fetch('/api/settings').then(r => r.json())"
         ".then(s => s.theme === 'dark')")
-    assert storage.load_settings() == {"theme": "dark"}
+    assert storage.load_settings()["theme"] == "dark"
 
     # 再読み込みしても、サーバーが返すHTMLの時点でダーク（ちらつかない）
     response = page.reload()
@@ -309,4 +309,4 @@ def test_failed_save_restores_previous_choice(context, web_port):
     expect(page.locator("#dark-toggle")).not_to_be_checked()
     assert messages and "配色を保存できませんでした" in messages[0]
     assert _theme(page) == "light" and _bg(page) == LIGHT_PAGE
-    assert storage.load_settings() == {"theme": "light"}
+    assert storage.load_settings()["theme"] == "light"

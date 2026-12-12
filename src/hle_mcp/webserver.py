@@ -172,6 +172,22 @@ def with_theme(page: bytes, theme: str) -> bytes:
     )
 
 
+def with_settings(page: bytes, settings: dict) -> bytes:
+    """画面の <html> に配色（data-theme）と、コメントを折りたたむ文字数
+    （data-fold-chars）を書き込む。折りたたみも読み込み直後から効かせる
+    （後から JS で読むと、一瞬だけ長いカードが出て一覧が跳ねる）。
+    """
+    fold = settings.get("fold_chars")
+    if not storage._valid_fold_chars(fold):
+        fold = storage.DEFAULT_SETTINGS["fold_chars"]
+    page = _HTML_TAG.sub(
+        b'<html data-fold-chars="' + str(int(fold)).encode("ascii") + b'"',
+        page, count=1,
+    )
+    # 配色を先頭に置く（<html data-theme="…" で始まる形を保つ）
+    return with_theme(page, settings.get("theme", ""))
+
+
 def _shutdown(conn: socket.socket) -> None:
     try:
         conn.shutdown(socket.SHUT_RDWR)
@@ -443,7 +459,7 @@ class _Handler(BaseHTTPRequestHandler):
             csp = _CSP_HTML if path.suffix == ".html" else _CSP_STRICT
         body = path.read_bytes()
         if path.suffix == ".html":
-            body = with_theme(body, storage.load_settings()["theme"])
+            body = with_settings(body, storage.load_settings())
         self._emit(
             body,
             _CONTENT_TYPES.get(path.suffix, "application/octet-stream"),
@@ -1113,6 +1129,7 @@ def self_test() -> None:
                  "/static/hljs.min.js", "/static/hljs-dockerfile.min.js",
                  "/static/hljs-hcl.js", "/static/code-highlight.js",
                  "/static/html-review.js", "/static/html-review.css",
+                 "/static/comment-fold.js",
                  "/static/slides-review.js", "/static/slides-review.css",
                  "/api/sessions?limit=1"]
         with _LOCAL.open(base + paths[-1], timeout=10) as res:

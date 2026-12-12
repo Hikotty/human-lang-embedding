@@ -273,6 +273,38 @@
     });
   }
 
+  /* ---------- コメントを折りたたむ文字数 ----------
+     値はサーバーが持ち、画面を配信するときに <html data-fold-chars> に書く。
+     確定（change）した時点で保存し、保存できなければ前の値に戻す */
+  function initFoldSetting() {
+    const input = $('#fold-chars');
+    let saved = parseInt(document.documentElement.dataset.foldChars || '', 10);
+    if (!Number.isFinite(saved)) saved = 0;
+    input.value = saved;
+    input.addEventListener('change', async () => {
+      const v = Number(input.value);
+      if (!Number.isInteger(v) || v < 0 || v > 5000) {
+        input.value = saved;
+        alert('0〜5000 の整数で指定してください（0 は折りたたまない）');
+        return;
+      }
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fold_chars: v }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        saved = data.fold_chars;
+        input.value = saved;
+        document.documentElement.dataset.foldChars = String(saved);
+      } catch (e) {
+        input.value = saved;
+        alert('折りたたむ文字数を保存できませんでした: ' + e.message);
+      }
+    });
+  }
   let timer = null;
   ['#search-query', '#search-workspace'].forEach((sel) => {
     $(sel).addEventListener('input', () => {
@@ -281,5 +313,6 @@
     });
   });
   initThemeToggle();
+  initFoldSetting();
   renderList();
 })();
