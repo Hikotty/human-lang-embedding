@@ -578,6 +578,25 @@ html, body {
 }
 #comment-draft .row { display: flex; gap: 8px; margin-top: 6px; }
 
+/* 選択範囲のそばに出すコメント欄。位置は app.js が選択範囲に合わせて置く */
+#inline-comment {
+  position: fixed; z-index: 30; width: 320px; box-sizing: border-box;
+  background: var(--surface); border: 2px solid #f9ab00; border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 2px 8px rgb(0 0 0 / .18);
+}
+#inline-comment[hidden] { display: none; }
+#inline-comment .tag-hint { display: none; }
+#inline-comment .row { display: flex; gap: 6px; align-items: flex-end; }
+#inline-comment textarea {
+  flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 8px; font-size: 13px; font-family: inherit; line-height: 1.5;
+  min-height: calc(1lh + 12px); max-height: 40vh; overflow-y: auto; resize: none;
+  background: var(--surface); color: inherit;
+}
+@supports (field-sizing: content) { #inline-comment textarea { field-sizing: content; } }
+#inline-comment .icon-btn { width: 30px; height: 30px; flex: none; }
+#inline-comment .icon-btn .ico { width: 18px; height: 18px; }
+
 /* ---------- コメント入力欄の自動伸長 ----------
    下書き・編集・返信の欄は、書いた分だけ縦に伸びる（field-sizing: content）。
    field-sizing: content では rows が効かないので、最低の高さは min-height で

@@ -54,6 +54,14 @@
       <div id="comment-list"></div>
     </aside>
   </main>
+  <div id="inline-comment" role="group" aria-label="選択範囲へのコメント" hidden>
+    <div id="inline-tag"></div>
+    <div class="row">
+      <textarea id="inline-text" rows="1" placeholder="コメントを入力"
+                title="Enterで追加、Shift+Enterで改行、Escで取り消し"></textarea>
+      <button id="inline-submit" class="icon-btn primary" title="コメントを追加（Enter）" aria-label="追加"><span data-icon="check"></span></button>
+    </div>
+  </div>
   <div id="toast" role="status" hidden></div>
   <div id="update-banner" role="status" hidden>
     校正ツールが新しい版に更新されました。再読み込みすると新しい画面になります（校正内容は保存してから読み込み直します）。

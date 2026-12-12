@@ -117,6 +117,7 @@
       });
     });
     $('#btn-comment').addEventListener('click', startCommentDraft);
+    initInlineComment();
     $('#btn-undo').addEventListener('click', () => Tracker.undo());
     $('#btn-redo').addEventListener('click', () => Tracker.redo());
     initAiDiff();
@@ -505,21 +506,30 @@
       return;
     }
     if (draftCid) cancelDraft();
+    hideInline();
     const cid = newCid();
     if (img) {
       if (!Tracker.addImageComment(cid)) return;
       draftTarget = { target: 'image', quote: img.md, image: img.name };
       showDraft(cid, img.name, MEDIA_ICONS[img.kind || 'image']);
     } else {
-      // AI差分の幽霊テキスト（.ai-del）と改行マーカーは引用に含めない
-      const box = document.createElement('div');
-      box.appendChild(r.cloneContents());
-      box.querySelectorAll('.ai-del, .pb').forEach((el) => el.remove());
-      const quote = box.textContent.replace(/\u200B/g, '').slice(0, 300);
-      if (!Tracker.wrapRangeComment(r.cloneRange(), cid)) return;
-      draftTarget = { target: 'text', quote: quote, image: '' };
+      const quote = wrapTextDraft(r.cloneRange(), cid);
+      if (quote === null) return;
       showDraft(cid, quote);
     }
+  }
+
+  /* 文字の範囲をコメントの下書きとして包み、引用文を返す（包めなければ null）。
+     AI差分の幽霊テキスト（.ai-del）と改行マーカーは引用に含めない */
+  function wrapTextDraft(r, cid) {
+    const box = document.createElement('div');
+    box.appendChild(r.cloneContents());
+    box.querySelectorAll('.ai-del, .pb').forEach((el) => el.remove());
+    const quote = box.textContent.replace(/\u200B/g, '').slice(0, 300);
+    if (!Tracker.wrapRangeComment(r, cid)) return null;
+    draftCid = cid;
+    draftTarget = { target: 'text', quote: quote, image: '' };
+    return quote;
   }
 
   /* icon は対象がメディアのときの種類のアイコン（Material Symbols の名前） */
@@ -538,20 +548,29 @@
   async function submitDraft() {
     const text = $('#draft-text').value.trim();
     if (!text) { $('#draft-text').focus(); return; }
+    if (await postDraft(text, selectedTag('draft-tag'))) {
+      $('#comment-draft').hidden = true;
+    }
+  }
+
+  /* 下書き（draftCid で包んだ範囲）をコメントとして保存する。右上のボタンの
+     下書きと、選択範囲のそばの欄の下書きの両方から使う */
+  async function postDraft(text, tag) {
     const t = draftTarget || { target: 'text', quote: '', image: '' };
     try {
       const comment = await api('/api/sessions/' + sid + '/comments', 'POST',
         { id: draftCid, quote: t.quote, text: text, author: 'human',
-          target: t.target, image: t.image, tag: selectedTag('draft-tag') });
+          target: t.target, image: t.image, tag: tag });
       session.comments.push(comment);
       draftCid = null;
       draftTarget = null;
-      $('#comment-draft').hidden = true;
       dirty = true;
       await saveDoc();
       renderComments();
+      return true;
     } catch (e) {
       alert('コメントの保存に失敗しました: ' + e.message);
+      return false;
     }
   }
 
@@ -560,7 +579,155 @@
     draftCid = null;
     draftTarget = null;
     $('#comment-draft').hidden = true;
+    resetInline();
     onEdited();
+  }
+
+  /* ---------- 選択範囲のそばのコメント欄 ----------
+     本文を選ぶと、選んだ範囲のすぐ下にコメント欄を出す。出すだけで
+     フォーカスは取らないので、選んだまま打てば置き換え、Backspace なら削除
+     という編集はそのまま使える。欄を押したときに初めて範囲をコメントで包み
+     （右上のボタンと同じ下書きになる）、Enter で追加、Esc で取り消す */
+  let inlineRange = null;    // 欄を出している範囲（まだ包んでいない）
+  let inlineActive = false;  // 欄で下書き中（範囲は draftCid で包んである）
+  let inlineTimer = null;
+  let mouseSelecting = false;
+
+  function initInlineComment() {
+    const box = $('#inline-comment');
+    const ed = $('#editor');
+    resetInlineTag();
+    ed.addEventListener('mousedown', () => {
+      mouseSelecting = true;
+      hideInline();
+    });
+    document.addEventListener('mouseup', () => {
+      if (!mouseSelecting) return;
+      mouseSelecting = false;
+      clearTimeout(inlineTimer);
+      inlineTimer = setTimeout(offerInline, 0);
+    });
+    // キーボードでの選択（Shift+矢印、全選択）も、落ち着いてから出す。
+    // ドラッグの途中は出さない（離したときに出す）
+    document.addEventListener('selectionchange', () => {
+      if (inlineActive || box.contains(document.activeElement)) return;
+      clearTimeout(inlineTimer);
+      if (mouseSelecting) return;
+      inlineTimer = setTimeout(offerInline, 150);
+    });
+    ed.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !inlineActive) hideInline();
+    });
+    // 欄に触れたら、そのとき初めて範囲を包んで下書きにする
+    box.addEventListener('focusin', activateInline);
+    // 何も書かずに欄の外へ出たら取り消す（書きかけなら残す）
+    box.addEventListener('focusout', (e) => {
+      if (!inlineActive || box.contains(e.relatedTarget)) return;
+      setTimeout(() => {
+        if (inlineActive && !box.contains(document.activeElement) &&
+            !$('#inline-text').value.trim()) cancelDraft();
+      }, 0);
+    });
+    $('#inline-text').addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelDraft();
+        ed.focus();
+      } else if (isSendKey(e)) {
+        e.preventDefault();
+        submitInline();
+      }
+    });
+    $('#inline-submit').addEventListener('click', submitInline);
+    $('#editor-wrap').addEventListener('scroll', positionInline);
+    window.addEventListener('resize', positionInline);
+  }
+
+  function resetInlineTag() {
+    $('#inline-tag').innerHTML = tagSelectHtml('inline-tag', 'issue');
+  }
+
+  /* 本文で文字の範囲が選ばれていれば、そのそばに欄を出す */
+  function offerInline() {
+    if (inlineActive || draftCid || editing) return;
+    const ed = $('#editor');
+    const r = Tracker.getRange();
+    if (!ed.contains(document.activeElement) || !r || r.collapsed ||
+        !r.toString().replace(/\u200B/g, '').trim()) {
+      hideInline();
+      return;
+    }
+    inlineRange = r.cloneRange();
+    $('#inline-comment').hidden = false;
+    positionInline();
+  }
+
+  /* まだ包んでいない欄を閉じる（下書き中のものは閉じない） */
+  function hideInline() {
+    if (inlineActive) return;
+    inlineRange = null;
+    $('#inline-comment').hidden = true;
+  }
+
+  /* 欄を空にして閉じる。下書きの後始末（包みを外す）は呼び出し側が行う */
+  function resetInline() {
+    inlineActive = false;
+    inlineRange = null;
+    const box = $('#inline-comment');
+    if (!box) return;
+    box.hidden = true;
+    $('#inline-text').value = '';
+    resetInlineTag();
+  }
+
+  function activateInline() {
+    if (inlineActive) return;
+    const r = inlineRange;
+    if (!r || r.collapsed) { hideInline(); return; }
+    // 右上のボタンの下書きが開いていれば、こちらに切り替える
+    if (draftCid) {
+      Tracker.unwrapComment(draftCid);
+      draftCid = null;
+      $('#comment-draft').hidden = true;
+    }
+    if (wrapTextDraft(r, newCid()) === null) { hideInline(); return; }
+    inlineActive = true;
+    inlineRange = null;
+    positionInline();
+  }
+
+  async function submitInline() {
+    const text = $('#inline-text').value.trim();
+    if (!inlineActive) return;
+    if (!text) { $('#inline-text').focus(); return; }
+    if (await postDraft(text, selectedTag('inline-tag'))) resetInline();
+  }
+
+  /* 範囲の最後の行のすぐ下に置く。下に入らなければ最初の行の上に置き、
+     本文の欄からははみ出さない */
+  function positionInline() {
+    const box = $('#inline-comment');
+    if (box.hidden) return;
+    let rects = [];
+    if (inlineActive) {
+      document.querySelectorAll('#editor span.cmt[data-cid="' + draftCid + '"]')
+        .forEach((s) => { rects = rects.concat(Array.from(s.getClientRects())); });
+    } else if (inlineRange) {
+      rects = Array.from(inlineRange.getClientRects());
+    }
+    rects = rects.filter((x) => x.width > 0 && x.height > 0);
+    if (!rects.length) return;
+    const first = rects[0];
+    const last = rects[rects.length - 1];
+    const wrap = $('#editor-wrap').getBoundingClientRect();
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    const left = Math.max(wrap.left + 8, Math.min(last.left, wrap.right - w - 8));
+    let top = last.bottom + 6;
+    if (top + h > wrap.bottom - 8) top = first.top - h - 6;
+    top = Math.max(wrap.top + 8, Math.min(top, wrap.bottom - h - 8));
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
   }
 
   /* 参照先の画像が消えて宛先を失ったコメントを片付ける */
@@ -941,7 +1108,7 @@
     const list = $('#comment-list');
     if (!session.comments.length) {
       list.innerHTML = '<div class="empty-note">コメントはまだありません。<br>' +
-        '本文を選択して ' + '<span class="inline-ico">' + HleIcons.html('add_comment') + '</span>' + ' を押すと追加できます。</div>';
+        '本文を選択すると追加できます。</div>';
       applyCommentFilterToBody();
       return;
     }
